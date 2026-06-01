@@ -1,0 +1,226 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum TestStatus {
+  DRAFT
+  PUBLISHED
+  LIVE
+  CLOSED
+}
+
+enum AttemptStatus {
+  ACTIVE
+  SUBMITTED
+  TIMED_OUT
+  EVALUATED
+}
+
+model User {
+  id             String       @id @default(cuid())
+  email          String       @unique
+  passwordHash   String?
+  name           String
+  role           UserRole     @default(STUDENT)
+  emailVerified  DateTime?
+  memberships    Membership[]
+  attempts       Attempt[]
+  notifications  Notification[]
+  sessions       Session[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model Institute {
+  id            String       @id @default(cuid())
+  name          String
+  slug          String       @unique
+  memberships   Membership[]
+  batches       Batch[]
+  tests         Test[]
+  subscription  Subscription?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+model Membership {
+  id           String    @id @default(cuid())
+  userId       String
+  instituteId  String
+  role         UserRole
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  institute    Institute @relation(fields: [instituteId], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @default(now())
+
+  @@unique([userId, instituteId])
+  @@index([instituteId, role])
+}
+
+model Batch {
+  id           String    @id @default(cuid())
+  instituteId  String
+  name         String
+  institute    Institute @relation(fields: [instituteId], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @default(now())
+
+  @@index([instituteId])
+}
+
+model Question {
+  id             String         @id @default(cuid())
+  subject        String
+  topic          String
+  difficulty     String
+  prompt         String
+  explanation    String?
+  marks          Decimal        @db.Decimal(6, 2)
+  negativeMarks  Decimal        @db.Decimal(6, 2)
+  options        Json
+  correctOption  String
+  media          Json?
+  testQuestions  TestQuestion[]
+  answers        AttemptAnswer[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([subject, topic, difficulty])
+}
+
+model Test {
+  id                 String         @id @default(cuid())
+  instituteId        String?
+  title              String
+  examType           String
+  status             TestStatus     @default(DRAFT)
+  durationSeconds    Int
+  randomizeQuestions Boolean        @default(false)
+  randomizeOptions   Boolean        @default(false)
+  scheduledAt        DateTime?
+  institute          Institute?     @relation(fields: [instituteId], references: [id])
+  questions          TestQuestion[]
+  attempts           Attempt[]
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  @@index([instituteId, status])
+  @@index([examType, status, scheduledAt])
+}
+
+model TestQuestion {
+  testId      String
+  questionId  String
+  position    Int
+  section     String?
+  test        Test      @relation(fields: [testId], references: [id], onDelete: Cascade)
+  question    Question  @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@id([testId, questionId])
+  @@unique([testId, position])
+}
+
+model Attempt {
+  id            String          @id @default(cuid())
+  testId        String
+  userId        String
+  status        AttemptStatus   @default(ACTIVE)
+  startedAt     DateTime        @default(now())
+  deadlineAt    DateTime
+  submittedAt   DateTime?
+  score         Decimal?        @db.Decimal(8, 2)
+  percentile    Decimal?        @db.Decimal(6, 3)
+  test          Test            @relation(fields: [testId], references: [id])
+  user          User            @relation(fields: [userId], references: [id])
+  answers       AttemptAnswer[]
+  analytics     Analytics?
+  proctorEvents ProctorEvent[]
+
+  @@index([userId, status])
+  @@index([testId, submittedAt])
+}
+
+model AttemptAnswer {
+  id                String    @id @default(cuid())
+  attemptId         String
+  questionId        String
+  selectedOption    String?
+  markedForReview   Boolean   @default(false)
+  timeSpentSeconds  Int       @default(0)
+  attempt           Attempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question          Question  @relation(fields: [questionId], references: [id])
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([attemptId, questionId])
+  @@index([questionId])
+}
+
+model Analytics {
+  id               String    @id @default(cuid())
+  attemptId        String    @unique
+  readinessScore   Decimal?  @db.Decimal(6, 3)
+  predictedRank    Int?
+  topicBreakdown   Json
+  recommendations Json
+  modelVersion     String
+  attempt          Attempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  createdAt        DateTime  @default(now())
+}
+
+model ProctorEvent {
+  id         String    @id @default(cuid())
+  attemptId  String
+  type       String
+  payload    Json?
+  attempt    Attempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+
+  @@index([attemptId, createdAt])
+}
+
+model Session {
+  id                String    @id @default(cuid())
+  userId            String
+  refreshTokenHash  String
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+model Subscription {
+  id                 String    @id @default(cuid())
+  instituteId        String    @unique
+  plan               String
+  status             String
+  razorpayCustomerId String?
+  periodEndsAt       DateTime?
+  institute          Institute @relation(fields: [instituteId], references: [id], onDelete: Cascade)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+model Notification {
+  id         String    @id @default(cuid())
+  userId     String
+  type       String
+  title      String
+  body       String
+  readAt     DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, readAt, createdAt])
+}

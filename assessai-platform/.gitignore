@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Tool output
+*.log
+*.tsbuildinfo
+__pycache__/
+.pytest_cache/
+.venv/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
